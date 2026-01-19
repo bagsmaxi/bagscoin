@@ -16,10 +16,46 @@ require('dotenv').config();
 
 const PORT = process.env.PORT || 3001;
 
-// API Configuration from environment variables
-const BAGS_API_KEY = process.env.BAGS_API_KEY || 'bags_prod_R_Mmm4H_aJnUK-dtZ_hGVjDqVqZm6uddQB78AHdjuYY';
-const HELIUS_RPC_URL = process.env.HELIUS_RPC_URL || 'https://mainnet.helius-rpc.com/?api-key=0d709c4e-dfbf-4bcd-bffb-1080188c2a14';
-const PARTNER_CONFIG_KEY = process.env.PARTNER_CONFIG_KEY || 'BoWTinLevvUkb8kRrcmfVnmqq8uKKetTwsc2eEJcrxZp';
+// API Configuration from environment variables (NO FALLBACKS - must be set in .env)
+const BAGS_API_KEY = process.env.BAGS_API_KEY;
+const HELIUS_RPC_URL = process.env.HELIUS_RPC_URL;
+const PARTNER_CONFIG_KEY = process.env.PARTNER_CONFIG_KEY;
+
+// Validate required environment variables
+if (!BAGS_API_KEY || !HELIUS_RPC_URL) {
+    console.error('ERROR: Missing required environment variables. Please set BAGS_API_KEY and HELIUS_RPC_URL in .env file');
+    process.exit(1);
+}
+
+// Simple in-memory rate limiting
+const rateLimitStore = new Map();
+const RATE_LIMIT_WINDOW = 60000; // 1 minute
+const RATE_LIMIT_MAX = 100; // max requests per window per IP
+
+function checkRateLimit(ip) {
+    const now = Date.now();
+    const record = rateLimitStore.get(ip);
+
+    if (!record || now - record.windowStart > RATE_LIMIT_WINDOW) {
+        rateLimitStore.set(ip, { windowStart: now, count: 1 });
+        return true;
+    }
+
+    if (record.count >= RATE_LIMIT_MAX) {
+        return false;
+    }
+
+    record.count++;
+    return true;
+}
+
+// Input validation for Solana addresses (base58, 32-44 chars)
+function isValidSolanaAddress(address) {
+    if (!address || typeof address !== 'string') return false;
+    if (address.length < 32 || address.length > 44) return false;
+    // Base58 character set
+    return /^[1-9A-HJ-NP-Za-km-z]+$/.test(address);
+}
 
 // Initialize Bags SDK
 let bagsSDK = null;
@@ -147,7 +183,9 @@ function proxyRequestWithAuth(targetUrl, req, res, method = 'GET', body = null) 
 }
 
 const server = http.createServer(async (req, res) => {
-    console.log(`${req.method} ${req.url}`);
+    // Get client IP for rate limiting
+    const clientIP = req.headers['x-forwarded-for']?.split(',')[0] || req.socket.remoteAddress || 'unknown';
+    console.log(`${req.method} ${req.url} [${clientIP}]`);
 
     // Handle CORS preflight
     if (req.method === 'OPTIONS') {
@@ -158,6 +196,15 @@ const server = http.createServer(async (req, res) => {
         });
         res.end();
         return;
+    }
+
+    // Rate limiting for API endpoints
+    if (req.url.startsWith('/api/')) {
+        if (!checkRateLimit(clientIP)) {
+            res.writeHead(429, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ error: 'Too many requests. Please try again later.' }));
+            return;
+        }
     }
 
     // Jupiter API proxy - Quote (using lite-api.jup.ag - public endpoint)
@@ -185,9 +232,9 @@ const server = http.createServer(async (req, res) => {
         const urlParams = new URL(req.url, `http://localhost:${PORT}`);
         const tokenMint = urlParams.searchParams.get('tokenMint');
 
-        if (!tokenMint) {
+        if (!tokenMint || !isValidSolanaAddress(tokenMint)) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Missing tokenMint parameter' }));
+            res.end(JSON.stringify({ error: 'Invalid or missing tokenMint parameter' }));
             return;
         }
 
@@ -202,9 +249,9 @@ const server = http.createServer(async (req, res) => {
         const urlParams = new URL(req.url, `http://localhost:${PORT}`);
         const tokenMint = urlParams.searchParams.get('tokenMint');
 
-        if (!tokenMint) {
+        if (!tokenMint || !isValidSolanaAddress(tokenMint)) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Missing tokenMint parameter' }));
+            res.end(JSON.stringify({ error: 'Invalid or missing tokenMint parameter' }));
             return;
         }
 
@@ -219,9 +266,9 @@ const server = http.createServer(async (req, res) => {
         const urlParams = new URL(req.url, `http://localhost:${PORT}`);
         const tokenMint = urlParams.searchParams.get('tokenMint');
 
-        if (!tokenMint) {
+        if (!tokenMint || !isValidSolanaAddress(tokenMint)) {
             res.writeHead(400, { 'Content-Type': 'application/json' });
-            res.end(JSON.stringify({ error: 'Missing tokenMint parameter' }));
+            res.end(JSON.stringify({ error: 'Invalid or missing tokenMint parameter' }));
             return;
         }
 
@@ -231,13 +278,47 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Helius RPC Proxy - for token discovery
+    // Helius RPC Proxy - for token discovery (restricted methods only)
     if (req.url === '/api/helius/rpc' && req.method === 'POST') {
         let body = '';
-        req.on('data', chunk => body += chunk);
+        let bodySize = 0;
+        const MAX_BODY_SIZE = 50000; // 50KB limit
+
+        req.on('data', chunk => {
+            bodySize += chunk.length;
+            if (bodySize > MAX_BODY_SIZE) {
+                res.writeHead(413, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Request body too large' }));
+                req.destroy();
+                return;
+            }
+            body += chunk;
+        });
         req.on('end', () => {
-            console.log('Proxying Helius RPC request');
-            proxyRequest(HELIUS_RPC_URL, req, res, 'POST', body);
+            try {
+                const parsed = JSON.parse(body);
+
+                // Whitelist allowed RPC methods to prevent API abuse
+                const allowedMethods = [
+                    'getSignaturesForAddress',
+                    'getTransaction',
+                    'searchAssets',
+                    'getAsset',
+                    'getAssetsByOwner'
+                ];
+
+                if (!parsed.method || !allowedMethods.includes(parsed.method)) {
+                    res.writeHead(403, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: 'RPC method not allowed' }));
+                    return;
+                }
+
+                console.log('Proxying Helius RPC request:', parsed.method);
+                proxyRequest(HELIUS_RPC_URL, req, res, 'POST', body);
+            } catch (e) {
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Invalid JSON body' }));
+            }
         });
         return;
     }
@@ -410,13 +491,29 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
-    // Default to index.html
-    let filePath = req.url.split('?')[0]; // Remove query string
-    filePath = filePath === '/' ? '/index.html' : filePath;
-    filePath = path.join(__dirname, filePath);
+    // Default to index.html - Static file serving with path traversal protection
+    let requestedPath = req.url.split('?')[0]; // Remove query string
+    requestedPath = requestedPath === '/' ? '/index.html' : requestedPath;
 
+    // Normalize and resolve the path
+    const filePath = path.normalize(path.join(__dirname, requestedPath));
+
+    // SECURITY: Prevent path traversal attacks
+    if (!filePath.startsWith(__dirname)) {
+        res.writeHead(403);
+        res.end('Forbidden');
+        return;
+    }
+
+    // Only serve allowed file types
     const ext = path.extname(filePath).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const contentType = MIME_TYPES[ext];
+
+    if (!contentType) {
+        res.writeHead(403);
+        res.end('File type not allowed');
+        return;
+    }
 
     fs.readFile(filePath, (err, content) => {
         if (err) {

@@ -2,6 +2,15 @@ const https = require('https');
 
 const HELIUS_RPC_URL = process.env.HELIUS_RPC_URL;
 
+// Whitelist of allowed RPC methods to prevent API abuse
+const ALLOWED_METHODS = [
+  'getSignaturesForAddress',
+  'getTransaction',
+  'searchAssets',
+  'getAsset',
+  'getAssetsByOwner'
+];
+
 function proxyRequest(targetUrl, body) {
   return new Promise((resolve, reject) => {
     const url = new URL(targetUrl);
@@ -42,7 +51,18 @@ module.exports = async (req, res) => {
   }
 
   try {
-    const body = JSON.stringify(req.body);
+    const requestBody = req.body;
+
+    // Validate the RPC method is in our whitelist
+    if (!requestBody || !requestBody.method) {
+      return res.status(400).json({ error: 'Missing RPC method' });
+    }
+
+    if (!ALLOWED_METHODS.includes(requestBody.method)) {
+      return res.status(403).json({ error: 'RPC method not allowed' });
+    }
+
+    const body = JSON.stringify(requestBody);
     const result = await proxyRequest(HELIUS_RPC_URL, body);
     res.status(result.statusCode).send(result.data);
   } catch (error) {

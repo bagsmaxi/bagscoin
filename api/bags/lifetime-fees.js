@@ -2,6 +2,13 @@ const https = require('https');
 
 const BAGS_API_KEY = process.env.BAGS_API_KEY;
 
+// Input validation for Solana addresses
+function isValidSolanaAddress(address) {
+  if (!address || typeof address !== 'string') return false;
+  if (address.length < 32 || address.length > 44) return false;
+  return /^[1-9A-HJ-NP-Za-km-z]+$/.test(address);
+}
+
 function proxyRequest(targetUrl) {
   return new Promise((resolve, reject) => {
     const url = new URL(targetUrl);
@@ -38,8 +45,8 @@ module.exports = async (req, res) => {
 
   const { tokenMint } = req.query;
 
-  if (!tokenMint) {
-    return res.status(400).json({ error: 'Missing tokenMint parameter' });
+  if (!tokenMint || !isValidSolanaAddress(tokenMint)) {
+    return res.status(400).json({ error: 'Invalid or missing tokenMint parameter' });
   }
 
   try {
