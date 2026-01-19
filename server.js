@@ -19,6 +19,7 @@ const PORT = process.env.PORT || 3001;
 // API Configuration from environment variables
 const BAGS_API_KEY = process.env.BAGS_API_KEY || 'bags_prod_R_Mmm4H_aJnUK-dtZ_hGVjDqVqZm6uddQB78AHdjuYY';
 const HELIUS_RPC_URL = process.env.HELIUS_RPC_URL || 'https://mainnet.helius-rpc.com/?api-key=0d709c4e-dfbf-4bcd-bffb-1080188c2a14';
+const PARTNER_CONFIG_KEY = process.env.PARTNER_CONFIG_KEY || 'BoWTinLevvUkb8kRrcmfVnmqq8uKKetTwsc2eEJcrxZp';
 
 // Initialize Bags SDK
 let bagsSDK = null;
@@ -121,6 +122,10 @@ function proxyRequestWithAuth(targetUrl, req, res, method = 'GET', body = null) 
         let data = '';
         proxyRes.on('data', chunk => data += chunk);
         proxyRes.on('end', () => {
+            // Log response for debugging
+            if (proxyRes.statusCode >= 400) {
+                console.log(`Bags API Error (${proxyRes.statusCode}):`, data);
+            }
             res.writeHead(proxyRes.statusCode, {
                 'Content-Type': 'application/json',
                 'Access-Control-Allow-Origin': '*'
@@ -237,6 +242,174 @@ const server = http.createServer(async (req, res) => {
         return;
     }
 
+    // Bags API - Create Token Info (for token launch)
+    if (req.url === '/api/bags/create-token-info' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', async () => {
+            try {
+                const data = JSON.parse(body);
+                console.log('Creating token info for:', data.name);
+
+                // Build multipart form data
+                const boundary = '----FormBoundary' + Math.random().toString(36).substring(2);
+
+                // Add image first (SDK expects 'image' field, not 'file')
+                const imageData = data.image.split(',')[1] || data.image;
+                const imageBuffer = Buffer.from(imageData, 'base64');
+                const imageMimeType = data.image.startsWith('data:image/png') ? 'image/png' :
+                                      data.image.startsWith('data:image/gif') ? 'image/gif' :
+                                      data.image.startsWith('data:image/webp') ? 'image/webp' : 'image/jpeg';
+
+                let formDataText = `--${boundary}\r\n`;
+                formDataText += `Content-Disposition: form-data; name="image"; filename="token.${imageMimeType.split('/')[1]}"\r\n`;
+                formDataText += `Content-Type: ${imageMimeType}\r\n\r\n`;
+
+                // Text fields go after binary
+                let textFields = '';
+                textFields += `--${boundary}\r\n`;
+                textFields += `Content-Disposition: form-data; name="name"\r\n\r\n`;
+                textFields += `${data.name}\r\n`;
+
+                textFields += `--${boundary}\r\n`;
+                textFields += `Content-Disposition: form-data; name="symbol"\r\n\r\n`;
+                textFields += `${data.symbol}\r\n`;
+
+                textFields += `--${boundary}\r\n`;
+                textFields += `Content-Disposition: form-data; name="description"\r\n\r\n`;
+                textFields += `${data.description}\r\n`;
+
+                if (data.twitter) {
+                    textFields += `--${boundary}\r\n`;
+                    textFields += `Content-Disposition: form-data; name="twitter"\r\n\r\n`;
+                    textFields += `${data.twitter}\r\n`;
+                }
+                if (data.telegram) {
+                    textFields += `--${boundary}\r\n`;
+                    textFields += `Content-Disposition: form-data; name="telegram"\r\n\r\n`;
+                    textFields += `${data.telegram}\r\n`;
+                }
+                if (data.website) {
+                    textFields += `--${boundary}\r\n`;
+                    textFields += `Content-Disposition: form-data; name="website"\r\n\r\n`;
+                    textFields += `${data.website}\r\n`;
+                }
+
+                const formDataBuffer = Buffer.concat([
+                    Buffer.from(formDataText, 'utf-8'),
+                    imageBuffer,
+                    Buffer.from(`\r\n${textFields}--${boundary}--\r\n`, 'utf-8')
+                ]);
+
+                const options = {
+                    hostname: 'public-api-v2.bags.fm',
+                    port: 443,
+                    path: '/api/v1/token-launch/create-token-info',
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': `multipart/form-data; boundary=${boundary}`,
+                        'Content-Length': formDataBuffer.length,
+                        'x-api-key': BAGS_API_KEY
+                    }
+                };
+
+                const apiReq = https.request(options, (apiRes) => {
+                    let responseData = '';
+                    apiRes.on('data', chunk => responseData += chunk);
+                    apiRes.on('end', () => {
+                        console.log('Create token info response:', responseData);
+                        res.writeHead(apiRes.statusCode, {
+                            'Content-Type': 'application/json',
+                            'Access-Control-Allow-Origin': '*'
+                        });
+                        res.end(responseData);
+                    });
+                });
+
+                apiReq.on('error', (error) => {
+                    console.error('Create token info error:', error);
+                    res.writeHead(500, { 'Content-Type': 'application/json' });
+                    res.end(JSON.stringify({ error: error.message }));
+                });
+
+                apiReq.write(formDataBuffer);
+                apiReq.end();
+            } catch (error) {
+                console.error('Error parsing request:', error);
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Invalid request body' }));
+            }
+        });
+        return;
+    }
+
+    // Bags API - Create Fee Share Config (needed before launch)
+    if (req.url === '/api/bags/create-fee-config' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', () => {
+            try {
+                const data = JSON.parse(body);
+                console.log('Creating fee share config for:', data.wallet);
+
+                // Fee share config request - include quoteMint (wrapped SOL)
+                const WSOL_MINT = 'So11111111111111111111111111111111111111112';
+                const requestBody = {
+                    payer: data.wallet,
+                    baseMint: data.tokenMint,
+                    quoteMint: WSOL_MINT,
+                    claimersArray: [data.wallet],
+                    basisPointsArray: [10000] // 100% to creator
+                };
+
+                console.log('Fee config request body:', JSON.stringify(requestBody));
+
+                const postData = JSON.stringify(requestBody);
+                const targetUrl = 'https://public-api-v2.bags.fm/api/v1/fee-share/config';
+
+                proxyRequestWithAuth(targetUrl, req, res, 'POST', postData);
+            } catch (error) {
+                console.error('Error parsing request:', error);
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Invalid request body' }));
+            }
+        });
+        return;
+    }
+
+    // Bags API - Create Launch Transaction
+    if (req.url === '/api/bags/create-launch-transaction' && req.method === 'POST') {
+        let body = '';
+        req.on('data', chunk => body += chunk);
+        req.on('end', () => {
+            try {
+                const data = JSON.parse(body);
+                console.log('Creating launch transaction for mint:', data.tokenMint);
+
+                // configKey comes from fee share config creation
+                const requestBody = {
+                    ipfs: data.ipfs,
+                    tokenMint: data.tokenMint,
+                    wallet: data.wallet,
+                    initialBuyLamports: data.initialBuyLamports || 0,
+                    configKey: data.configKey
+                };
+
+                console.log('Launch transaction request body:', JSON.stringify(requestBody));
+
+                const postData = JSON.stringify(requestBody);
+                const targetUrl = 'https://public-api-v2.bags.fm/api/v1/token-launch/create-launch-transaction';
+
+                proxyRequestWithAuth(targetUrl, req, res, 'POST', postData);
+            } catch (error) {
+                console.error('Error parsing request:', error);
+                res.writeHead(400, { 'Content-Type': 'application/json' });
+                res.end(JSON.stringify({ error: 'Invalid request body' }));
+            }
+        });
+        return;
+    }
+
     // Default to index.html
     let filePath = req.url.split('?')[0]; // Remove query string
     filePath = filePath === '/' ? '/index.html' : filePath;
@@ -265,7 +438,7 @@ server.listen(PORT, () => {
     console.log(`
 ╔════════════════════════════════════════════════════════╗
 ║                                                        ║
-║   💰 Bagscreener - Local Development Server            ║
+║   💰 Bagscoin - Local Development Server               ║
 ║                                                        ║
 ║   Server running at: http://localhost:${PORT}             ║
 ║                                                        ║

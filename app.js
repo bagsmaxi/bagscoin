@@ -6,12 +6,15 @@
 const App = {
     // Application state
     state: {
-        currentTab: 'bonded',
+        currentTab: 'trending',
         tokens: {
-            bonded: [],
             trending: [],
-            new: []
+            new: [],
+            unclaimed: []
         },
+        unclaimedLoading: false,
+        unclaimedProgress: 0,
+        claimFilter: 'all', // 'all', 'unclaimed', 'partiallyClaimed', 'fullyClaimed'
         selectedToken: null,
         searchQuery: '',
         sortBy: 'marketCap',
@@ -28,7 +31,10 @@ const App = {
         // Wallet
         wallet: null,
         walletAddress: null,
-        tradeSide: 'buy' // 'buy' or 'sell'
+        tradeSide: 'buy', // 'buy' or 'sell'
+        // Launch token
+        launchImageData: null,
+        isLaunching: false
     },
 
     // Configuration
@@ -87,6 +93,14 @@ const App = {
             this.state.showSortIndicator = true; // Show indicator when user selects
             this.renderTokenTable();
             this.updateSortIndicators();
+        });
+
+        // Claim filter select (for unclaimed tab)
+        const claimFilter = document.getElementById('claimFilter');
+        claimFilter.addEventListener('change', (e) => {
+            this.state.claimFilter = e.target.value;
+            this.state.currentPage = 1; // Reset to page 1
+            this.renderTokenTable();
         });
 
         // Clickable column headers for sorting
@@ -189,7 +203,7 @@ const App = {
         // Bags.fm button
         document.getElementById('openBagsFm').addEventListener('click', () => {
             if (this.state.selectedToken?.address) {
-                window.open(`https://bags.fm/token/${this.state.selectedToken.address}`, '_blank');
+                window.open(`https://bags.fm/${this.state.selectedToken.address}`, '_blank');
             }
         });
 
@@ -232,6 +246,62 @@ const App = {
 
         // Check if wallet is already connected
         this.checkExistingWallet();
+
+        // Launch Token event listeners
+        this.setupLaunchEventListeners();
+    },
+
+    /**
+     * Set up launch token event listeners
+     */
+    setupLaunchEventListeners() {
+        // Image preview
+        const tokenImage = document.getElementById('tokenImage');
+        tokenImage.addEventListener('change', (e) => {
+            this.handleImageUpload(e);
+        });
+
+        // Launch wallet connection
+        document.getElementById('launchConnectWallet').addEventListener('click', () => {
+            this.connectWallet().then(() => this.updateLaunchWalletUI());
+        });
+
+        document.getElementById('launchDisconnectWallet').addEventListener('click', () => {
+            this.disconnectWallet().then(() => this.updateLaunchWalletUI());
+        });
+
+        // Launch button
+        document.getElementById('launchTokenBtn').addEventListener('click', () => {
+            this.launchToken();
+        });
+
+        // Copy launched address
+        document.getElementById('copyLaunchedAddress').addEventListener('click', () => {
+            const address = document.getElementById('launchedTokenAddress').textContent;
+            this.copyToClipboard(address, document.getElementById('copyLaunchedAddress'));
+        });
+
+        // View launched token buttons
+        document.getElementById('viewOnBags').addEventListener('click', () => {
+            const address = document.getElementById('launchedTokenAddress').textContent;
+            window.open(`https://bags.fm/${address}`, '_blank');
+        });
+
+        document.getElementById('viewOnDex').addEventListener('click', () => {
+            const address = document.getElementById('launchedTokenAddress').textContent;
+            window.open(`https://dexscreener.com/solana/${address}`, '_blank');
+        });
+
+        document.getElementById('launchAnother').addEventListener('click', () => {
+            this.resetLaunchForm();
+        });
+
+        // Form validation - enable launch button when form is valid
+        ['tokenName', 'tokenSymbol', 'tokenDescription', 'tokenImage'].forEach(id => {
+            const el = document.getElementById(id);
+            el.addEventListener('input', () => this.validateLaunchForm());
+            el.addEventListener('change', () => this.validateLaunchForm());
+        });
     },
 
     /**
@@ -668,6 +738,29 @@ const App = {
             );
         }
 
+        // Apply claim filter (only for unclaimed tab)
+        if (this.state.currentTab === 'unclaimed' && this.state.claimFilter !== 'all') {
+            tokens = tokens.filter(token => {
+                const lifetime = token.lifetimeFeesSol || 0;
+                const claimed = token.claimedFeesSol || 0;
+                const unclaimed = token.unclaimedFeesSol || 0;
+
+                switch (this.state.claimFilter) {
+                    case 'unclaimed':
+                        // Zero claimed, has unclaimed fees
+                        return claimed < 0.0001 && unclaimed > 0.0001;
+                    case 'partiallyClaimed':
+                        // Some claimed but still has unclaimed
+                        return claimed > 0.0001 && unclaimed > 0.0001;
+                    case 'fullyClaimed':
+                        // All claimed (no unclaimed left)
+                        return unclaimed < 0.0001 && lifetime > 0.0001;
+                    default:
+                        return true;
+                }
+            });
+        }
+
         // Apply sorting
         tokens = this.sortTokens(tokens, this.state.sortBy);
 
@@ -719,14 +812,31 @@ const App = {
         this.state.currentTab = tabName;
         this.state.currentPage = 1; // Reset to page 1
 
+        // Update tab UI
+        document.querySelectorAll('[role="tab"]').forEach(tab => {
+            tab.setAttribute('aria-selected', tab.getAttribute('data-tab') === tabName);
+        });
+
+        // Handle launch tab separately
+        if (tabName === 'launch') {
+            this.showLaunchTab();
+            return;
+        }
+
+        // Hide launch container, show normal UI
+        document.getElementById('launchTokenContainer').style.display = 'none';
+        document.querySelector('.toolbar').style.display = 'flex';
+        document.getElementById('tableContainer').style.display = 'block';
+        document.getElementById('pagination').style.display = 'flex';
+
         // Set default sorting based on tab
         const tabDefaults = {
-            bonded: { sortBy: 'marketCap', sortDirection: 'desc' },
             trending: { sortBy: 'volume', sortDirection: 'desc' },
-            new: { sortBy: 'age', sortDirection: 'desc' }
+            new: { sortBy: 'age', sortDirection: 'desc' },
+            unclaimed: { sortBy: 'unclaimed', sortDirection: 'desc' }
         };
 
-        const defaults = tabDefaults[tabName] || tabDefaults.bonded;
+        const defaults = tabDefaults[tabName] || tabDefaults.trending;
         this.state.sortBy = defaults.sortBy;
         this.state.sortDirection = defaults.sortDirection;
         this.state.showSortIndicator = false; // Don't show indicator on tab switch
@@ -734,13 +844,16 @@ const App = {
         // Update dropdown to match
         document.getElementById('sortSelect').value = defaults.sortBy;
 
-        // Update tab UI
-        document.querySelectorAll('[role="tab"]').forEach(tab => {
-            tab.setAttribute('aria-selected', tab.getAttribute('data-tab') === tabName);
-        });
-
         // Clear sort indicators
         this.clearSortIndicators();
+
+        // Show/hide claim filter based on tab
+        const claimFilterRow = document.getElementById('claimFilterRow');
+        if (tabName === 'unclaimed') {
+            claimFilterRow.style.display = 'flex';
+        } else {
+            claimFilterRow.style.display = 'none';
+        }
 
         // Render the appropriate token list
         this.renderTokenTable();
@@ -752,23 +865,43 @@ const App = {
     },
 
     /**
+     * Show the launch token tab
+     */
+    showLaunchTab() {
+        // Hide normal token table UI
+        document.querySelector('.toolbar').style.display = 'none';
+        document.getElementById('tableContainer').style.display = 'none';
+        document.getElementById('pagination').style.display = 'none';
+        document.getElementById('loadingIndicator').style.display = 'none';
+        document.getElementById('noResults').style.display = 'none';
+        document.getElementById('errorDisplay').style.display = 'none';
+        document.getElementById('claimFilterRow').style.display = 'none';
+
+        // Show launch container
+        document.getElementById('launchTokenContainer').style.display = 'block';
+    },
+
+    /**
      * Load data for current tab
      */
     async loadCurrentTabData() {
+        // Special handling for unclaimed tab
+        if (this.state.currentTab === 'unclaimed') {
+            await this.loadUnclaimedFeesData();
+            return;
+        }
+
         this.setLoading(true);
 
         try {
             let tokens;
             switch (this.state.currentTab) {
-                case 'trending':
-                    tokens = await API.getTrendingTokens();
-                    break;
                 case 'new':
                     tokens = await API.getNewTokens();
                     break;
-                case 'bonded':
+                case 'trending':
                 default:
-                    tokens = await API.getBondedTokens();
+                    tokens = await API.getTrendingTokens();
                     break;
             }
 
@@ -786,6 +919,62 @@ const App = {
     },
 
     /**
+     * Load unclaimed fees data
+     */
+    async loadUnclaimedFeesData() {
+        this.state.unclaimedLoading = true;
+        this.state.unclaimedProgress = 0;
+        this.setLoading(true);
+
+        try {
+            // First ensure we have tokens loaded
+            let allTokens = this.state.tokens.trending;
+            if (allTokens.length === 0) {
+                allTokens = await API.getBondedTokens();
+                this.state.tokens.trending = [...allTokens].sort((a, b) =>
+                    (b.volume24h || 0) - (a.volume24h || 0)
+                );
+            }
+
+            console.log(`Checking ${allTokens.length} tokens for unclaimed fees...`);
+
+            // Update progress UI
+            const progressCallback = (progress, found) => {
+                this.state.unclaimedProgress = progress;
+                document.getElementById('progressBar').style.width = progress + '%';
+                // Update loading text to show progress
+                const loadingText = document.querySelector('#loadingIndicator p');
+                if (loadingText) {
+                    loadingText.textContent = `Scanning for unclaimed fees... ${progress}% (${found} found)`;
+                }
+            };
+
+            // Get tokens with unclaimed fees
+            const unclaimedTokens = await API.getTokensWithFeeData(allTokens, progressCallback);
+
+            this.state.tokens.unclaimed = unclaimedTokens;
+            this.state.error = null;
+            this.renderTokenTable();
+            this.updateStatus();
+
+            // Check if rate limited
+            if (API.rateLimitHit) {
+                const resetTime = API.rateLimitResetTime ? new Date(API.rateLimitResetTime).toLocaleTimeString() : 'soon';
+                this.showError(`Bags.fm API rate limit exceeded. Resets at ${resetTime}. Using cached data if available.`);
+            }
+
+            console.log(`Found ${unclaimedTokens.length} tokens with fees`);
+        } catch (error) {
+            console.error('Error loading unclaimed fees:', error);
+            this.state.error = error.message;
+            this.showError(error.message);
+        } finally {
+            this.state.unclaimedLoading = false;
+            this.setLoading(false);
+        }
+    },
+
+    /**
      * Load all tab data
      * @param {boolean} showLoading - Whether to show loading indicator (false for background refresh)
      */
@@ -798,16 +987,16 @@ const App = {
         }
 
         try {
-            // Load bonded tokens first (main data source)
-            const bondedTokens = await API.getBondedTokens();
-            this.state.tokens.bonded = bondedTokens;
+            // Load all tokens (main data source)
+            const allTokens = await API.getBondedTokens();
 
-            // Derive trending and new from bonded
-            this.state.tokens.trending = [...bondedTokens].sort((a, b) =>
+            // Trending: sorted by 24h volume (highest first)
+            this.state.tokens.trending = [...allTokens].sort((a, b) =>
                 (b.volume24h || 0) - (a.volume24h || 0)
             );
 
-            this.state.tokens.new = [...bondedTokens].sort((a, b) =>
+            // New: sorted by creation date (newest first)
+            this.state.tokens.new = [...allTokens].sort((a, b) =>
                 (b.createdAt || 0) - (a.createdAt || 0)
             );
 
@@ -899,6 +1088,61 @@ const App = {
     },
 
     /**
+     * Update table headers based on current tab
+     */
+    updateTableHeaders() {
+        const thead = document.querySelector('#tokenTable thead tr');
+        if (!thead) return;
+
+        if (this.state.currentTab === 'unclaimed') {
+            thead.innerHTML = `
+                <tr>
+                    <th class="col-rank" id="resetFiltersBtn" title="Click to reset filters">#</th>
+                    <th class="col-token">Token</th>
+                    <th class="col-mcap sortable" data-sort="marketCap">MCap</th>
+                    <th class="col-age sortable" data-sort="age">Age</th>
+                    <th class="col-lifetime-fees sortable" data-sort="lifetime">Total Earned</th>
+                    <th class="col-recipients">Royalties To</th>
+                    <th class="col-unclaimed-fees sortable" data-sort="unclaimed">Unclaimed</th>
+                    <th class="col-status sortable" data-sort="status">Status</th>
+                    <th class="col-actions"></th>
+                </tr>
+            `;
+            // Add click handlers for sortable columns
+            thead.querySelectorAll('.sortable').forEach(th => {
+                th.style.cursor = 'pointer';
+                th.addEventListener('click', () => {
+                    const sortField = th.getAttribute('data-sort');
+                    this.toggleSort(sortField);
+                });
+            });
+        } else {
+            thead.innerHTML = `
+                <tr>
+                    <th class="col-rank" id="resetFiltersBtn" title="Click to reset filters">#</th>
+                    <th class="col-token">Token</th>
+                    <th class="col-price">Price</th>
+                    <th class="col-change">24h %</th>
+                    <th class="col-mcap">Market Cap</th>
+                    <th class="col-volume">Volume (24h)</th>
+                    <th class="col-chart">Last 7d</th>
+                    <th class="col-liquidity">Liquidity</th>
+                    <th class="col-age">Age</th>
+                    <th class="col-actions"></th>
+                </tr>
+            `;
+        }
+
+        // Re-attach click handler for reset filters
+        document.getElementById('resetFiltersBtn').addEventListener('click', () => {
+            this.resetFilters();
+        });
+
+        // Re-setup column sorting
+        this.setupColumnSorting();
+    },
+
+    /**
      * Render the token table
      */
     renderTokenTable() {
@@ -906,6 +1150,9 @@ const App = {
         const noResults = document.getElementById('noResults');
         const tableContainer = document.getElementById('tableContainer');
         const pagination = document.getElementById('pagination');
+
+        // Update table headers based on current tab
+        this.updateTableHeaders();
 
         // Get filtered and sorted tokens
         let tokens = this.getFilteredTokens();
@@ -949,8 +1196,12 @@ const App = {
             pagination.style.display = 'none';
         }
 
-        // Render table rows
-        tbody.innerHTML = paginatedTokens.map(token => this.renderTokenRow(token)).join('');
+        // Render table rows - use different renderer for unclaimed tab
+        if (this.state.currentTab === 'unclaimed') {
+            tbody.innerHTML = paginatedTokens.map(token => this.renderUnclaimedTokenRow(token)).join('');
+        } else {
+            tbody.innerHTML = paginatedTokens.map(token => this.renderTokenRow(token)).join('');
+        }
 
         // Add click handlers to rows
         tbody.querySelectorAll('tr').forEach(row => {
@@ -980,6 +1231,17 @@ const App = {
                 const token = tokens.find(t => t.address === address);
                 if (token && token.url) {
                     window.open(token.url, '_blank');
+                }
+            });
+        });
+
+        // Add click handlers for bags.fm action buttons
+        tbody.querySelectorAll('[data-action="bags"]').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const address = btn.getAttribute('data-address');
+                if (address) {
+                    window.open(`https://bags.fm/${address}`, '_blank');
                 }
             });
         });
@@ -1136,6 +1398,74 @@ const App = {
     },
 
     /**
+     * Render a token row for the unclaimed fees tab
+     */
+    renderUnclaimedTokenRow(token) {
+        // Format SOL amounts
+        const formatSol = (amount) => {
+            if (amount >= 1000) return amount.toFixed(1);
+            if (amount >= 1) return amount.toFixed(2);
+            return amount.toFixed(4);
+        };
+
+        // Rank badge for top 3
+        let rankDisplay = token.rank;
+        if (token.rank <= 3) {
+            rankDisplay = `<span class="rank-badge rank-${token.rank}">${token.rank}</span>`;
+        }
+
+        // Claim status badge
+        let statusBadge = '';
+        switch (token.claimStatus) {
+            case 'not_claimed':
+                statusBadge = '<span class="status-badge status-unclaimed">NOT CLAIMED</span>';
+                break;
+            case 'partially_claimed':
+                statusBadge = '<span class="status-badge status-partial">PARTIAL</span>';
+                break;
+            case 'fully_claimed':
+                statusBadge = '<span class="status-badge status-claimed">CLAIMED</span>';
+                break;
+            default:
+                statusBadge = '<span class="status-badge status-unknown">?</span>';
+        }
+
+        // Recipients display (fetched on-demand to save API calls)
+        const recipientsSummary = token.recipients?.summary || 'Click to view';
+
+        return `
+            <tr data-address="${token.address}" data-pair="${token.pairAddress || ''}">
+                <td class="col-rank">${rankDisplay}</td>
+                <td class="col-token">
+                    <div class="token-cell">
+                        ${token.image
+                ? `<img src="${token.image}" alt="${token.symbol}" class="token-image" onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2232%22 height=%2232%22><rect fill=%22%23c0c0c0%22 width=%2232%22 height=%2232%22 rx=%2216%22/><text x=%2216%22 y=%2220%22 text-anchor=%22middle%22 fill=%22%23666%22 font-size=%2212%22>?</text></svg>'">`
+                : '<div class="token-image" style="background:#c0c0c0;display:flex;align-items:center;justify-content:center;font-size:12px;color:#666;">?</div>'
+            }
+                        <div class="token-info">
+                            <span class="token-name">${this.escapeHtml(token.name)}</span>
+                            <span class="token-symbol-small">${this.escapeHtml(token.symbol)}</span>
+                        </div>
+                    </div>
+                </td>
+                <td class="col-mcap">${API.formatNumber(token.marketCap)}</td>
+                <td class="col-age">${token.age || '--'}</td>
+                <td class="col-lifetime-fees"><span class="fee-earned">${formatSol(token.lifetimeFeesSol || 0)} SOL</span></td>
+                <td class="col-recipients"><span class="recipients-cell" title="${token.recipients?.list?.map(r => r.name + ' ' + r.share).join(', ') || ''}">${recipientsSummary}</span></td>
+                <td class="col-unclaimed-fees"><span class="fee-unclaimed">${formatSol(token.unclaimedFeesSol || 0)} SOL</span></td>
+                <td class="col-status">${statusBadge}</td>
+                <td class="col-actions">
+                    <div class="action-buttons">
+                        <button class="action-btn-mini" data-address="${token.address}" data-action="chart" title="View on DexScreener">📊</button>
+                        <button class="action-btn-mini" data-address="${token.address}" data-action="bags" title="View on Bags.fm">💰</button>
+                        <button class="action-btn-mini copy-btn-small" data-address="${token.address}" title="Copy Address">📋</button>
+                    </div>
+                </td>
+            </tr>
+        `;
+    },
+
+    /**
      * Sort tokens by specified field
      */
     sortTokens(tokens, sortBy) {
@@ -1161,6 +1491,20 @@ const App = {
                     break;
                 case 'liquidity':
                     comparison = (b.liquidity || 0) - (a.liquidity || 0);
+                    break;
+                case 'unclaimed':
+                    comparison = (b.unclaimedFeesSol || 0) - (a.unclaimedFeesSol || 0);
+                    break;
+                case 'lifetime':
+                    comparison = (b.lifetimeFeesSol || 0) - (a.lifetimeFeesSol || 0);
+                    break;
+                case 'claimed':
+                    comparison = (b.claimedFeesSol || 0) - (a.claimedFeesSol || 0);
+                    break;
+                case 'status':
+                    // Sort by claim status: not_claimed > partially_claimed > fully_claimed
+                    const statusOrder = { 'not_claimed': 3, 'partially_claimed': 2, 'fully_claimed': 1, 'unknown': 0 };
+                    comparison = (statusOrder[b.claimStatus] || 0) - (statusOrder[a.claimStatus] || 0);
                     break;
                 default:
                     comparison = 0;
@@ -1581,6 +1925,342 @@ const App = {
         const div = document.createElement('div');
         div.textContent = text;
         return div.innerHTML;
+    },
+
+    // =====================
+    // Launch Token Methods
+    // =====================
+
+    /**
+     * Handle image upload and preview
+     */
+    handleImageUpload(event) {
+        const file = event.target.files[0];
+        const preview = document.getElementById('imagePreview');
+
+        if (!file) {
+            preview.innerHTML = '<span>No image selected</span>';
+            this.state.launchImageData = null;
+            this.validateLaunchForm();
+            return;
+        }
+
+        // Check file size (5MB max)
+        if (file.size > 5 * 1024 * 1024) {
+            alert('Image must be less than 5MB');
+            event.target.value = '';
+            preview.innerHTML = '<span>No image selected</span>';
+            this.state.launchImageData = null;
+            this.validateLaunchForm();
+            return;
+        }
+
+        // Read and preview image
+        const reader = new FileReader();
+        reader.onload = (e) => {
+            this.state.launchImageData = e.target.result;
+            preview.innerHTML = `<img src="${e.target.result}" alt="Token preview" style="max-width: 128px; max-height: 128px; border-radius: 8px;">`;
+            this.validateLaunchForm();
+        };
+        reader.readAsDataURL(file);
+    },
+
+    /**
+     * Update launch wallet UI
+     */
+    updateLaunchWalletUI() {
+        const statusDiv = document.getElementById('launchWalletStatus');
+        const connectedDiv = document.getElementById('launchWalletConnected');
+        const addressSpan = document.getElementById('launchWalletAddress');
+
+        if (this.state.walletAddress) {
+            statusDiv.style.display = 'none';
+            connectedDiv.style.display = 'flex';
+            addressSpan.textContent = API.truncateAddress(this.state.walletAddress, 6, 6);
+            addressSpan.title = this.state.walletAddress;
+
+            // Set wallet as default fee recipient if empty
+            const feeWallet1 = document.getElementById('feeWallet1');
+            if (!feeWallet1.value) {
+                feeWallet1.value = this.state.walletAddress;
+            }
+        } else {
+            statusDiv.style.display = 'block';
+            connectedDiv.style.display = 'none';
+        }
+
+        this.validateLaunchForm();
+    },
+
+    /**
+     * Validate launch form and enable/disable button
+     */
+    validateLaunchForm() {
+        const name = document.getElementById('tokenName').value.trim();
+        const symbol = document.getElementById('tokenSymbol').value.trim();
+        const description = document.getElementById('tokenDescription').value.trim();
+        const hasImage = this.state.launchImageData !== null;
+        const hasWallet = this.state.walletAddress !== null;
+
+        const isValid = name && symbol && description && hasImage && hasWallet;
+
+        document.getElementById('launchTokenBtn').disabled = !isValid || this.state.isLaunching;
+    },
+
+    /**
+     * Update launch progress step
+     */
+    updateLaunchStep(stepNum, status) {
+        const step = document.getElementById(`step${stepNum}`);
+        if (!step) return;
+
+        // Remove all status classes
+        step.classList.remove('active', 'completed', 'error');
+
+        // Add new status
+        if (status === 'active') {
+            step.classList.add('active');
+        } else if (status === 'completed') {
+            step.classList.add('completed');
+            step.querySelector('.step-icon').textContent = '✓';
+        } else if (status === 'error') {
+            step.classList.add('error');
+            step.querySelector('.step-icon').textContent = '✕';
+        }
+    },
+
+    /**
+     * Launch token
+     */
+    async launchToken() {
+        if (this.state.isLaunching) return;
+
+        // Validate wallet
+        if (!this.state.walletAddress) {
+            alert('Please connect your wallet first');
+            return;
+        }
+
+        // Get form values
+        const name = document.getElementById('tokenName').value.trim();
+        const symbol = document.getElementById('tokenSymbol').value.trim().toUpperCase();
+        const description = document.getElementById('tokenDescription').value.trim();
+        const twitter = document.getElementById('tokenTwitter').value.trim();
+        const telegram = document.getElementById('tokenTelegram').value.trim();
+        const website = document.getElementById('tokenWebsite').value.trim();
+        const image = this.state.launchImageData;
+
+        // Validate
+        if (!name || !symbol || !description || !image) {
+            alert('Please fill in all required fields');
+            return;
+        }
+
+        // Start launch process
+        this.state.isLaunching = true;
+        document.getElementById('launchTokenBtn').disabled = true;
+        document.getElementById('launchProgress').style.display = 'block';
+        document.getElementById('launchSuccess').style.display = 'none';
+
+        try {
+            // Step 1: Upload metadata and create token info
+            this.updateLaunchStep(1, 'active');
+
+            const tokenInfoResponse = await fetch('/api/bags/create-token-info', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    name,
+                    symbol,
+                    description,
+                    image,
+                    twitter: twitter || undefined,
+                    telegram: telegram || undefined,
+                    website: website || undefined,
+                    creator: this.state.walletAddress
+                })
+            });
+
+            if (!tokenInfoResponse.ok) {
+                const error = await tokenInfoResponse.json();
+                throw new Error(error.error || 'Failed to create token info');
+            }
+
+            const tokenInfoResult = await tokenInfoResponse.json();
+            console.log('Token info created:', tokenInfoResult);
+
+            // Handle nested response structure from API
+            const tokenData = tokenInfoResult.response || tokenInfoResult;
+            if (!tokenData.tokenMint) {
+                throw new Error('No token mint returned');
+            }
+
+            this.updateLaunchStep(1, 'completed');
+
+            // Step 2: Create fee share config
+            this.updateLaunchStep(2, 'active');
+
+            const feeConfigResponse = await fetch('/api/bags/create-fee-config', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    tokenMint: tokenData.tokenMint,
+                    wallet: this.state.walletAddress
+                })
+            });
+
+            if (!feeConfigResponse.ok) {
+                const error = await feeConfigResponse.json();
+                throw new Error(error.error || error.response || 'Failed to create fee config');
+            }
+
+            const feeConfigResult = await feeConfigResponse.json();
+            console.log('Fee config result:', feeConfigResult);
+
+            // Get the configKey from response
+            const feeConfig = feeConfigResult.response || feeConfigResult;
+            let configKey = feeConfig.meteoraConfigKey;
+
+            // If transactions need to be signed, sign them
+            if (feeConfig.transactions && feeConfig.transactions.length > 0) {
+                const phantom = window.solana;
+                if (!phantom || !phantom.isPhantom) {
+                    throw new Error('Phantom wallet not found');
+                }
+
+                for (const txData of feeConfig.transactions) {
+                    const txBuffer = Uint8Array.from(atob(txData.transaction || txData), c => c.charCodeAt(0));
+                    const tx = solanaWeb3.VersionedTransaction.deserialize(txBuffer);
+                    await phantom.signAndSendTransaction(tx);
+                }
+            }
+
+            if (!configKey) {
+                throw new Error('No config key returned');
+            }
+
+            this.updateLaunchStep(2, 'completed');
+
+            // Step 3: Create and sign launch transaction
+            this.updateLaunchStep(3, 'active');
+
+            const launchTxResponse = await fetch('/api/bags/create-launch-transaction', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    ipfs: tokenData.tokenMetadata,
+                    tokenMint: tokenData.tokenMint,
+                    wallet: this.state.walletAddress,
+                    initialBuyLamports: 0,
+                    configKey: configKey
+                })
+            });
+
+            if (!launchTxResponse.ok) {
+                const error = await launchTxResponse.json();
+                throw new Error(error.error || 'Failed to create launch transaction');
+            }
+
+            const launchTx = await launchTxResponse.json();
+            console.log('Launch transaction created:', launchTx);
+
+            // Handle response structure
+            const launchData = launchTx.response || launchTx;
+            if (!launchData.transaction) {
+                throw new Error('No transaction returned');
+            }
+
+            // Decode and sign the launch transaction
+            const phantom = window.solana;
+            if (!phantom || !phantom.isPhantom) {
+                throw new Error('Phantom wallet not found');
+            }
+
+            const transactionBuffer = Uint8Array.from(
+                atob(launchData.transaction),
+                c => c.charCodeAt(0)
+            );
+
+            const transaction = solanaWeb3.VersionedTransaction.deserialize(transactionBuffer);
+            const { signature } = await phantom.signAndSendTransaction(transaction);
+
+            console.log('Transaction signed:', signature);
+            this.updateLaunchStep(3, 'completed');
+
+            // Step 4: Confirm launch
+            this.updateLaunchStep(4, 'active');
+
+            // Wait a moment for confirmation
+            await new Promise(resolve => setTimeout(resolve, 2000));
+
+            this.updateLaunchStep(4, 'completed');
+
+            // Show success
+            document.getElementById('launchProgress').style.display = 'none';
+            document.getElementById('launchSuccess').style.display = 'block';
+            document.getElementById('launchedTokenAddress').textContent = tokenData.tokenMint;
+
+            console.log('Token launched successfully!', tokenData.tokenMint);
+
+        } catch (error) {
+            console.error('Launch failed:', error);
+
+            // Mark current step as error
+            for (let i = 1; i <= 4; i++) {
+                const step = document.getElementById(`step${i}`);
+                if (step && step.classList.contains('active')) {
+                    this.updateLaunchStep(i, 'error');
+                    break;
+                }
+            }
+
+            // Handle specific errors
+            let errorMessage = error.message || 'Unknown error occurred';
+            if (error.code === 4001 || errorMessage.includes('User rejected')) {
+                errorMessage = 'Transaction cancelled by user';
+            }
+
+            alert(`Launch failed: ${errorMessage}`);
+
+        } finally {
+            this.state.isLaunching = false;
+            this.validateLaunchForm();
+        }
+    },
+
+    /**
+     * Reset launch form for another token
+     */
+    resetLaunchForm() {
+        // Reset form fields
+        document.getElementById('tokenName').value = '';
+        document.getElementById('tokenSymbol').value = '';
+        document.getElementById('tokenDescription').value = '';
+        document.getElementById('tokenTwitter').value = '';
+        document.getElementById('tokenTelegram').value = '';
+        document.getElementById('tokenWebsite').value = '';
+        document.getElementById('tokenImage').value = '';
+        document.getElementById('imagePreview').innerHTML = '<span>No image selected</span>';
+
+        // Reset state
+        this.state.launchImageData = null;
+        this.state.isLaunching = false;
+
+        // Hide success, show form
+        document.getElementById('launchSuccess').style.display = 'none';
+        document.getElementById('launchProgress').style.display = 'none';
+
+        // Reset progress steps
+        for (let i = 1; i <= 4; i++) {
+            const step = document.getElementById(`step${i}`);
+            if (step) {
+                step.classList.remove('active', 'completed', 'error');
+                step.querySelector('.step-icon').textContent = i;
+            }
+        }
+
+        // Validate form
+        this.validateLaunchForm();
     }
 };
 

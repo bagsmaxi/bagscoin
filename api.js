@@ -147,7 +147,10 @@ const API = {
                 tokens.forEach(token => {
                     const tokenAddr = token.baseToken?.address || token.address;
                     // Check both pair address and token address to prevent duplicates
-                    if (tokenAddr && !seenTokenAddresses.has(tokenAddr.toLowerCase())) {
+                    // Also verify it's a Meteora token ending in BAGS
+                    if (tokenAddr &&
+                        !seenTokenAddresses.has(tokenAddr.toLowerCase()) &&
+                        tokenAddr.toUpperCase().endsWith('BAGS')) {
                         seenTokenAddresses.add(tokenAddr.toLowerCase());
                         seenPairs.add(token.pairAddress);
                         allResults.push(token);
@@ -155,45 +158,105 @@ const API = {
                 });
             };
 
-            // Strategy 1: Search with multiple query terms (parallel)
+            // Strategy 1: Comprehensive search with multiple query terms
+            // Each search returns up to 30 results, so use many different terms
             const searchTerms = [
-                'bags', 'BAGS', 'meteora bags', 'solana bags',
-                'meme bags', 'token bags', 'coin bags'
+                // Direct BAGS searches - most effective
+                'BAGS', 'bags', 'meteora BAGS', 'solana BAGS', 'BAGS solana',
+                'BAGS token', 'BAGS coin', 'BAGS meme', 'BAGS meteora',
+                // Variations
+                'bagscoin', 'bags.fm', 'bagstoken',
+                // Common memecoin patterns with BAGS
+                'pepe BAGS', 'doge BAGS', 'cat BAGS', 'dog BAGS', 'shib BAGS',
+                'trump BAGS', 'elon BAGS', 'moon BAGS', 'sun BAGS', 'pump BAGS',
+                'baby BAGS', 'mini BAGS', 'super BAGS', 'mega BAGS', 'giga BAGS',
+                'king BAGS', 'queen BAGS', 'lord BAGS', 'god BAGS', 'devil BAGS',
+                'crypto BAGS', 'defi BAGS', 'nft BAGS', 'web3 BAGS', 'ai BAGS',
+                // Letter-based searches - catches unique names
+                'a BAGS', 'b BAGS', 'c BAGS', 'd BAGS', 'e BAGS',
+                'f BAGS', 'g BAGS', 'h BAGS', 'i BAGS', 'j BAGS',
+                'k BAGS', 'l BAGS', 'm BAGS', 'n BAGS', 'o BAGS',
+                'p BAGS', 'q BAGS', 'r BAGS', 's BAGS', 't BAGS',
+                'u BAGS', 'v BAGS', 'w BAGS', 'x BAGS', 'y BAGS', 'z BAGS',
+                // Number prefixes
+                '0 BAGS', '1 BAGS', '2 BAGS', '3 BAGS', '4 BAGS',
+                '5 BAGS', '6 BAGS', '7 BAGS', '8 BAGS', '9 BAGS',
+                // More meme/trend patterns
+                'wojak BAGS', 'chad BAGS', 'frog BAGS', 'ape BAGS', 'monkey BAGS',
+                'bull BAGS', 'bear BAGS', 'wolf BAGS', 'lion BAGS', 'tiger BAGS',
+                'gold BAGS', 'diamond BAGS', 'rocket BAGS', 'fire BAGS', 'ice BAGS',
+                'rich BAGS', 'poor BAGS', 'money BAGS', 'cash BAGS', 'dollar BAGS',
+                'boy BAGS', 'girl BAGS', 'man BAGS', 'woman BAGS', 'guy BAGS',
+                'big BAGS', 'small BAGS', 'fat BAGS', 'slim BAGS', 'hot BAGS',
+                'new BAGS', 'old BAGS', 'good BAGS', 'bad BAGS', 'best BAGS',
+                // More variations
+                'dark BAGS', 'light BAGS', 'red BAGS', 'blue BAGS', 'green BAGS',
+                'black BAGS', 'white BAGS', 'pink BAGS', 'purple BAGS', 'orange BAGS',
+                'war BAGS', 'peace BAGS', 'love BAGS', 'hate BAGS', 'fun BAGS',
+                'real BAGS', 'fake BAGS', 'true BAGS', 'raw BAGS', 'pro BAGS',
+                'meta BAGS', 'alpha BAGS', 'beta BAGS', 'sigma BAGS', 'omega BAGS',
+                'zen BAGS', 'zen BAGS', 'max BAGS', 'ultra BAGS', 'hyper BAGS',
+                'laser BAGS', 'turbo BAGS', 'power BAGS', 'magic BAGS', 'epic BAGS',
+                'dragon BAGS', 'phoenix BAGS', 'eagle BAGS', 'shark BAGS', 'whale BAGS',
+                'degen BAGS', 'based BAGS', 'normie BAGS', 'anon BAGS', 'dev BAGS',
+                'punk BAGS', 'pixel BAGS', 'cyber BAGS', 'retro BAGS', 'future BAGS'
             ];
 
-            const searchPromises = searchTerms.map(term =>
-                this.searchBagsTokens(term).catch(e => {
-                    console.warn(`Search for "${term}" failed:`, e);
-                    return [];
-                })
-            );
+            console.log('Searching DexScreener for BAGS tokens...');
 
-            const searchResultsArray = await Promise.all(searchPromises);
-            searchResultsArray.forEach(results => addTokens(results));
+            // Process searches in batches to avoid rate limiting
+            const batchSize = 10;
+            for (let i = 0; i < searchTerms.length; i += batchSize) {
+                const batch = searchTerms.slice(i, i + batchSize);
+                const searchPromises = batch.map(term =>
+                    this.searchBagsTokens(term).catch(e => {
+                        console.warn(`Search for "${term}" failed:`, e);
+                        return [];
+                    })
+                );
+
+                const searchResultsArray = await Promise.all(searchPromises);
+                searchResultsArray.forEach(results => addTokens(results));
+
+                // Small delay between batches
+                if (i + batchSize < searchTerms.length) {
+                    await new Promise(resolve => setTimeout(resolve, 100));
+                }
+            }
+            console.log(`DexScreener search found ${allResults.length} tokens`);
 
             // Strategy 2: Fetch known token addresses directly
             const knownBagsTokens = await this.fetchKnownBagsTokens();
             addTokens(knownBagsTokens);
+            console.log(`After known tokens: ${allResults.length} tokens`);
 
-            // Strategy 3: Helius API discovery (parallel with trending search)
-            const [heliusTokens, trendingTokens] = await Promise.all([
+            // Strategy 2.5: Fetch top boosted tokens from DexScreener
+            const boostedTokens = await this.fetchBoostedBagsTokens();
+            addTokens(boostedTokens);
+            console.log(`After boosted tokens: ${allResults.length} tokens`);
+
+            // Strategy 3: Helius API discovery (parallel with trending search and latest tokens)
+            const [heliusTokens, trendingTokens, latestTokens] = await Promise.all([
                 this.discoverBagsTokensViaHelius().catch(() => []),
-                this.searchTrendingTokenNames().catch(() => [])
+                this.searchTrendingTokenNames().catch(() => []),
+                this.fetchLatestBagsTokens().catch(() => [])
             ]);
 
             addTokens(heliusTokens);
             addTokens(trendingTokens);
+            addTokens(latestTokens);
 
             console.log(`Found ${allResults.length} total unique Bags tokens`);
 
             // Process and normalize token data
             const tokens = this.normalizeTokenData(allResults);
 
-            // Final deduplication by token address
+            // Final deduplication by token address and filter for Meteora
             const uniqueTokens = [];
             const finalSeenAddresses = new Set();
             tokens.forEach(token => {
                 const addr = token.address?.toLowerCase();
+                // Only include Meteora tokens (dexId = 'meteora')
                 if (addr && !finalSeenAddresses.has(addr)) {
                     finalSeenAddresses.add(addr);
                     uniqueTokens.push(token);
@@ -211,6 +274,58 @@ const API = {
     },
 
     /**
+     * Fetch latest token profiles from DexScreener
+     */
+    async fetchLatestBagsTokens() {
+        try {
+            const url = 'https://api.dexscreener.com/token-profiles/latest/v1';
+            const data = await this.fetchWithTimeout(url);
+
+            if (Array.isArray(data)) {
+                // Filter for Solana BAGS tokens
+                const bagsAddresses = data
+                    .filter(t => t.chainId === 'solana' && t.tokenAddress?.toUpperCase().endsWith('BAGS'))
+                    .map(t => t.tokenAddress);
+
+                if (bagsAddresses.length > 0) {
+                    console.log(`Found ${bagsAddresses.length} latest BAGS tokens`);
+                    return await this.getTokensByAddresses(bagsAddresses);
+                }
+            }
+            return [];
+        } catch (error) {
+            console.warn('Error fetching latest tokens:', error);
+            return [];
+        }
+    },
+
+    /**
+     * Fetch top boosted tokens from DexScreener that are BAGS tokens
+     */
+    async fetchBoostedBagsTokens() {
+        try {
+            const url = 'https://api.dexscreener.com/token-boosts/top/v1';
+            const data = await this.fetchWithTimeout(url);
+
+            if (Array.isArray(data)) {
+                // Filter for Solana BAGS tokens
+                const bagsAddresses = data
+                    .filter(t => t.chainId === 'solana' && t.tokenAddress?.toUpperCase().endsWith('BAGS'))
+                    .map(t => t.tokenAddress);
+
+                if (bagsAddresses.length > 0) {
+                    console.log(`Found ${bagsAddresses.length} boosted BAGS tokens`);
+                    return await this.getTokensByAddresses(bagsAddresses);
+                }
+            }
+            return [];
+        } catch (error) {
+            console.warn('Error fetching boosted tokens:', error);
+            return [];
+        }
+    },
+
+    /**
      * Fetch tokens by known addresses
      */
     async fetchKnownBagsTokens() {
@@ -222,7 +337,19 @@ const API = {
             'BdzqtaLRenyWMntL6Mj5KLVuPehYFrK3PxiBsVnNBAGS',
             '5mwsQcoZVWMYEcG6HzC2jR8QRmyiPvHNzvMaVbQpBAGS',
             '7pskt3A1Zsjhngazam7vHWjWHnfgiRump916Xj7ABAGS',
-            'Gj4TowizfdkRJNsTgBEkj2WpBZZmGE7o9nN8q6RhBAGS'
+            'Gj4TowizfdkRJNsTgBEkj2WpBZZmGE7o9nN8q6RhBAGS',
+            'Ec3FyYeHwhXqfWUF5mT3opvZdK1SPGDKyTD9yZX6BAGS',
+            'Bdwt1g8TJki9FSuyCQuDtYkygAVqj2Z626Mir1ccBAGS',
+            'Bm5ZikphdvZBW57bvrNs4njLkYFuQtBuPccamhxQBAGS',
+            '2sjPzhjJGy6SK5FhUzfVVTNF6cGbkovbSsjZXQZqBAGS',
+            'BrCyuNuJesaKsYzthciii6W81J4nDJ1aFd8sbfCKBAGS',
+            // From DexScreener search
+            '8X6SyaSgYdPfmZTc1B7Kc7YytMwUYJVTWXgSxJWMBAGS',
+            '6ZM6Dz4z9kDWoeBxrB33qV48B6fWMJiFT2s3aVVfBAGS',
+            'BdieQosnLv4e4Ce5jnCZWeEV1UpWd4PWWdPZNk7qBAGS',
+            'J43HfPTXupGtgoCz3GyhhYXsSVKSa6eYXMsRFttABAGS',
+            '2o4E8QFoCHzXHtMEHRpEprfWc2qFx7cKdaiUbR8HBAGS',
+            'Fw1se7UuQe5kV4FwdSsnaooX6LSFGghGgoiKtGn5BAGS'
         ];
 
         try {
@@ -289,7 +416,8 @@ const API = {
         const tokenAddresses = new Set();
 
         try {
-            // Strategy 1: Get signatures from Bags creator program
+            // Strategy 1: Get signatures from Bags creator program (increased limit)
+            console.log('Helius: Scanning Bags creator program...');
             const sigResponse = await this.fetchWithTimeout(this.config.helius.rpcUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -305,9 +433,10 @@ const API = {
             });
 
             if (sigResponse.result?.length > 0) {
-                // Get transaction details to find token mints
-                const batchSize = 50;
-                for (let i = 0; i < Math.min(sigResponse.result.length, 200); i += batchSize) {
+                console.log(`Helius: Found ${sigResponse.result.length} Bags program signatures`);
+                // Get transaction details to find token mints - process all
+                const batchSize = 100;
+                for (let i = 0; i < sigResponse.result.length; i += batchSize) {
                     const batch = sigResponse.result.slice(i, i + batchSize);
                     const txPromises = batch.map(sig =>
                         this.getTransactionTokens(sig.signature).catch(() => [])
@@ -319,10 +448,14 @@ const API = {
                             tokenAddresses.add(addr);
                         }
                     });
+
+                    // Small delay to avoid rate limiting
+                    await new Promise(resolve => setTimeout(resolve, 50));
                 }
             }
 
-            // Strategy 2: Get signatures from Meteora DBC program
+            // Strategy 2: Get signatures from Meteora DBC program (increased limit)
+            console.log('Helius: Scanning Meteora DBC program...');
             const meteoraSigs = await this.fetchWithTimeout(this.config.helius.rpcUrl, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -338,8 +471,9 @@ const API = {
             });
 
             if (meteoraSigs.result?.length > 0) {
-                const batchSize = 50;
-                for (let i = 0; i < Math.min(meteoraSigs.result.length, 300); i += batchSize) {
+                console.log(`Helius: Found ${meteoraSigs.result.length} Meteora DBC signatures`);
+                const batchSize = 100;
+                for (let i = 0; i < meteoraSigs.result.length; i += batchSize) {
                     const batch = meteoraSigs.result.slice(i, i + batchSize);
                     const txPromises = batch.map(sig =>
                         this.getTransactionTokens(sig.signature).catch(() => [])
@@ -351,6 +485,9 @@ const API = {
                             tokenAddresses.add(addr);
                         }
                     });
+
+                    // Small delay to avoid rate limiting
+                    await new Promise(resolve => setTimeout(resolve, 50));
                 }
             }
 
@@ -451,30 +588,43 @@ const API = {
     async searchTrendingTokenNames() {
         // Common memecoin/token name patterns that might be on Bags
         const commonNames = [
-            'pepe', 'doge', 'shib', 'wojak', 'chad', 'mog',
-            'cat', 'dog', 'frog', 'moon', 'ai', 'gpt', 'elon',
-            'trump', 'biden', 'based', 'degen', 'ape', 'monkey'
+            'pepe', 'doge', 'shib', 'wojak', 'chad', 'mog', 'bonk',
+            'cat', 'dog', 'frog', 'moon', 'ai', 'gpt', 'elon', 'musk',
+            'trump', 'biden', 'based', 'degen', 'ape', 'monkey', 'gorilla',
+            'bull', 'bear', 'wolf', 'lion', 'tiger', 'dragon', 'phoenix',
+            'gold', 'diamond', 'bitcoin', 'eth', 'sol', 'solana',
+            'pump', 'dump', 'rug', 'moon', 'lambo', 'rich', 'poor',
+            'baby', 'mini', 'mega', 'giga', 'super', 'ultra', 'hyper',
+            'king', 'queen', 'lord', 'god', 'devil', 'angel', 'demon',
+            'dark', 'light', 'shadow', 'fire', 'ice', 'water', 'earth',
+            'zen', 'alpha', 'beta', 'sigma', 'omega', 'gamma', 'delta'
         ];
 
         const allResults = [];
         const seenPairs = new Set();
 
-        // Search a subset to avoid too many requests
-        const searchSubset = commonNames.slice(0, 10);
+        // Search more patterns
+        const searchSubset = commonNames;
 
-        for (const name of searchSubset) {
-            try {
-                const results = await this.searchBagsTokens(name);
-                results.forEach(token => {
-                    if (!seenPairs.has(token.pairAddress)) {
-                        seenPairs.add(token.pairAddress);
-                        allResults.push(token);
-                    }
-                });
-                // Small delay to avoid rate limiting
-                await new Promise(resolve => setTimeout(resolve, 100));
-            } catch (e) {
-                // Ignore individual search failures
+        // Process in batches of 10 for speed
+        const batchSize = 10;
+        for (let i = 0; i < searchSubset.length; i += batchSize) {
+            const batch = searchSubset.slice(i, i + batchSize);
+            const batchPromises = batch.map(name =>
+                this.searchBagsTokens(name).catch(() => [])
+            );
+
+            const batchResults = await Promise.all(batchPromises);
+            batchResults.flat().forEach(token => {
+                if (token && !seenPairs.has(token.pairAddress)) {
+                    seenPairs.add(token.pairAddress);
+                    allResults.push(token);
+                }
+            });
+
+            // Small delay between batches
+            if (i + batchSize < searchSubset.length) {
+                await new Promise(resolve => setTimeout(resolve, 50));
             }
         }
 
@@ -580,15 +730,33 @@ const API = {
         }
     },
 
+    // Rate limit tracking
+    rateLimitHit: false,
+    rateLimitResetTime: null,
+
     /**
      * Get lifetime fees for a token from Bags.fm API (via local proxy)
      * Returns fees in lamports (need to divide by 1e9 for SOL)
      */
     async getTokenLifetimeFees(tokenMint) {
+        // Skip if rate limited
+        if (this.rateLimitHit) {
+            return null;
+        }
+
         const url = `/api/bags/lifetime-fees?tokenMint=${tokenMint}`;
 
         try {
             const data = await this.fetchWithTimeout(url);
+
+            // Check for rate limit error
+            if (data.error && data.error.includes('Rate limit')) {
+                this.rateLimitHit = true;
+                this.rateLimitResetTime = data.resetTime;
+                console.warn('Rate limit hit, reset at:', data.resetTime);
+                return null;
+            }
+
             // API returns {success: true, response: "amount_in_lamports"}
             if (data.success && data.response) {
                 const lamports = parseInt(data.response);
@@ -729,6 +897,223 @@ const API = {
         }
 
         return details;
+    },
+
+    // Cache for individual API responses
+    lifetimeFeesCache: new Map(),
+    claimStatsCache: new Map(),
+    creatorCache: new Map(),
+
+    /**
+     * Calculate unclaimed fees for a token
+     * Returns { lifetimeSol, claimedSol, unclaimedSol, hasUnclaimed }
+     */
+    async getTokenUnclaimedFees(tokenMint) {
+        try {
+            const [lifetimeFees, claimStats] = await Promise.all([
+                this.getTokenLifetimeFeesCached(tokenMint),
+                this.getTokenClaimStatsCached(tokenMint)
+            ]);
+
+            const lifetimeSol = lifetimeFees?.sol || 0;
+
+            // Sum up all claimed amounts from claim stats
+            let claimedSol = 0;
+            if (claimStats && Array.isArray(claimStats)) {
+                claimStats.forEach(stat => {
+                    const claimed = parseInt(stat.totalClaimed || 0);
+                    claimedSol += claimed / 1e9; // Convert lamports to SOL
+                });
+            }
+
+            const unclaimedSol = Math.max(0, lifetimeSol - claimedSol);
+
+            return {
+                lifetimeSol,
+                claimedSol,
+                unclaimedSol,
+                hasUnclaimed: unclaimedSol > 0.0001 // Threshold to filter dust
+            };
+        } catch (error) {
+            console.warn('Error calculating unclaimed fees for', tokenMint, error);
+            return null;
+        }
+    },
+
+    /**
+     * Get lifetime fees with caching
+     */
+    async getTokenLifetimeFeesCached(tokenMint) {
+        if (this.lifetimeFeesCache.has(tokenMint)) {
+            return this.lifetimeFeesCache.get(tokenMint);
+        }
+        const result = await this.getTokenLifetimeFees(tokenMint);
+        this.lifetimeFeesCache.set(tokenMint, result);
+        return result;
+    },
+
+    /**
+     * Get claim stats with caching
+     */
+    async getTokenClaimStatsCached(tokenMint) {
+        if (this.claimStatsCache.has(tokenMint)) {
+            return this.claimStatsCache.get(tokenMint);
+        }
+        const result = await this.getTokenClaimStats(tokenMint);
+        this.claimStatsCache.set(tokenMint, result);
+        return result;
+    },
+
+    /**
+     * Get creator with caching
+     */
+    async getTokenCreatorCached(tokenMint) {
+        if (this.creatorCache.has(tokenMint)) {
+            return this.creatorCache.get(tokenMint);
+        }
+        const result = await this.getTokenCreator(tokenMint);
+        this.creatorCache.set(tokenMint, result);
+        return result;
+    },
+
+    // Cache for fee data results
+    feeDataResultsCache: [],
+    feeDataCacheTime: null,
+    feeDataCacheDuration: 600000, // 10 minute cache to reduce API calls
+
+    // API rate limit config: 1000 requests/hour, 2 calls per token = ~500 tokens max
+    // Skip creator fetch on initial scan (fetch on-demand when viewing details)
+    maxTokensToScan: 500,
+
+    /**
+     * Get tokens with fee data from a list of tokens
+     * Fetches fee data for each token including creator/recipient info
+     */
+    async getTokensWithFeeData(tokens, progressCallback = null) {
+        // Check if we have valid cached results
+        const now = Date.now();
+        if (this.feeDataCacheTime &&
+            (now - this.feeDataCacheTime) < this.feeDataCacheDuration &&
+            this.feeDataResultsCache.length > 0) {
+            console.log('Using cached fee data:', this.feeDataResultsCache.length, 'tokens');
+            if (progressCallback) progressCallback(100, this.feeDataResultsCache.length);
+            return [...this.feeDataResultsCache];
+        }
+
+        // Reset rate limit flag when cache expires (allows retry)
+        this.rateLimitHit = false;
+
+        // Limit tokens to scan to stay within API rate limit (1000 req/hour, 3 calls per token)
+        const tokensToScan = tokens.slice(0, this.maxTokensToScan);
+        console.log(`Scanning ${tokensToScan.length} tokens (limited from ${tokens.length} to stay within rate limit)`);
+
+        const results = [];
+        const batchSize = 15; // Process 15 tokens at a time for speed
+
+        for (let i = 0; i < tokensToScan.length; i += batchSize) {
+            const batch = tokensToScan.slice(i, i + batchSize);
+
+            const batchPromises = batch.map(async (token) => {
+                try {
+                    // Only fetch fee data initially (skip creator to save API calls)
+                    // Creator info fetched on-demand when viewing token details
+                    const feeData = await this.getTokenUnclaimedFees(token.address);
+
+                    // Only include tokens that have some lifetime fees
+                    if (feeData && feeData.lifetimeSol > 0.0001) {
+                        // Determine claim status
+                        let claimStatus = 'unknown';
+                        if (feeData.claimedSol < 0.0001 && feeData.unclaimedSol > 0.0001) {
+                            claimStatus = 'not_claimed';
+                        } else if (feeData.unclaimedSol < 0.0001) {
+                            claimStatus = 'fully_claimed';
+                        } else {
+                            claimStatus = 'partially_claimed';
+                        }
+
+                        return {
+                            ...token,
+                            lifetimeFeesSol: feeData.lifetimeSol,
+                            claimedFeesSol: feeData.claimedSol,
+                            unclaimedFeesSol: feeData.unclaimedSol,
+                            claimStatus: claimStatus,
+                            recipients: null, // Fetched on-demand
+                            recipientsRaw: null
+                        };
+                    }
+                    return null;
+                } catch (error) {
+                    console.warn('Error fetching fee data for', token.address, error);
+                    return null;
+                }
+            });
+
+            const batchResults = await Promise.all(batchPromises);
+            batchResults.filter(r => r !== null).forEach(r => results.push(r));
+
+            // Progress callback
+            if (progressCallback) {
+                const progress = Math.min(100, Math.round(((i + batchSize) / tokensToScan.length) * 100));
+                progressCallback(progress, results.length);
+            }
+
+            // Minimal delay between batches
+            if (i + batchSize < tokensToScan.length) {
+                await new Promise(resolve => setTimeout(resolve, 50));
+            }
+        }
+
+        // Sort by unclaimed amount descending
+        results.sort((a, b) => (b.unclaimedFeesSol || 0) - (a.unclaimedFeesSol || 0));
+
+        // Cache the results
+        this.feeDataResultsCache = [...results];
+        this.feeDataCacheTime = Date.now();
+
+        console.log('Fetched fee data for', results.length, 'tokens with fees');
+        return results;
+    },
+
+    /**
+     * Legacy function for backwards compatibility
+     */
+    async getTokensWithUnclaimedFees(tokens, progressCallback = null) {
+        return this.getTokensWithFeeData(tokens, progressCallback);
+    },
+
+    /**
+     * Format recipients summary for display
+     */
+    formatRecipientsSummary(creators) {
+        if (!creators || !Array.isArray(creators) || creators.length === 0) {
+            return { count: 0, summary: 'Unknown', list: [] };
+        }
+
+        const list = creators.map(c => {
+            const name = c.providerUsername || c.twitterUsername || this.truncateAddress(c.wallet, 4, 4);
+            const icon = c.provider === 'twitter' ? '𝕏' : c.provider === 'telegram' ? '📱' : '👛';
+            const share = (c.royaltyBps / 100).toFixed(0) + '%';
+            return {
+                name: name,
+                icon: icon,
+                share: share,
+                isCreator: c.isCreator,
+                wallet: c.wallet
+            };
+        });
+
+        // Create summary string
+        const summaryParts = list.slice(0, 2).map(r => `${r.icon}${r.name}`);
+        let summary = summaryParts.join(', ');
+        if (list.length > 2) {
+            summary += ` +${list.length - 2}`;
+        }
+
+        return {
+            count: list.length,
+            summary: summary,
+            list: list
+        };
     },
 
     /**

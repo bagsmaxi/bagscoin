@@ -33,6 +33,36 @@
 }
 
 /* ========================================
+   SLOGAN BANNER
+   ======================================== */
+
+.slogan-banner {
+    background: linear-gradient(90deg, #00C853, #00E676, #00C853);
+    color: #ffffff;
+    padding: 12px 16px;
+    text-align: center;
+    font-size: 18px;
+    font-weight: bold;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    border-bottom: 2px solid #00C853;
+    position: sticky;
+    top: 0;
+    z-index: 1001;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.3);
+    text-shadow: 1px 1px 0 rgba(255,255,255,0.5);
+}
+
+.slogan-text {
+    animation: pulse-glow 2s ease-in-out infinite;
+}
+
+@keyframes pulse-glow {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.85; }
+}
+
+/* ========================================
    TICKER BANNER
    ======================================== */
 
@@ -44,7 +74,7 @@
     font-size: 13px;
     border-bottom: 3px solid var(--color-gold);
     position: sticky;
-    top: 0;
+    top: 46px;
     z-index: 1000;
     box-shadow: 0 2px 8px rgba(0,0,0,0.3);
 }
@@ -156,6 +186,13 @@ body {
 .title-icon {
     margin-right: 6px;
     font-size: 16px;
+}
+
+.title-icon-img {
+    width: 18px;
+    height: 18px;
+    margin-right: 6px;
+    vertical-align: middle;
 }
 
 .title-bar-text {
@@ -415,6 +452,452 @@ body {
 .col-liquidity { min-width: 100px; text-align: right; cursor: pointer; font-family: var(--font-mono); }
 .col-age { min-width: 80px; text-align: right; cursor: pointer; }
 .col-actions { width: 80px; text-align: center; }
+
+/* Unclaimed fees tab columns */
+.col-lifetime-fees { min-width: 120px; text-align: right; cursor: pointer; font-family: var(--font-mono); }
+.col-claimed-fees { min-width: 110px; text-align: right; cursor: pointer; font-family: var(--font-mono); }
+.col-unclaimed-fees { min-width: 120px; text-align: right; cursor: pointer; font-family: var(--font-mono); }
+
+/* Unclaimed fees tab columns */
+.col-recipients { min-width: 140px; text-align: left; }
+.col-status { min-width: 100px; text-align: center; }
+
+/* Fee display styles */
+.fee-earned {
+    color: var(--color-green);
+    font-weight: 600;
+}
+.fee-claimed {
+    color: var(--color-gray-600);
+}
+.fee-unclaimed {
+    color: #000;
+    font-weight: 700;
+    background: rgba(255, 215, 0, 0.25);
+    padding: 2px 6px;
+    border-radius: 3px;
+}
+
+/* Sortable column headers */
+.sortable {
+    cursor: pointer;
+    user-select: none;
+}
+.sortable:hover {
+    background: linear-gradient(180deg, #c8c8c8 0%, #a8a8a8 100%);
+}
+
+/* Recipients cell */
+.recipients-cell {
+    font-size: 12px;
+    color: var(--color-gray-800);
+    cursor: help;
+}
+
+/* Status badges */
+.status-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+}
+.status-unclaimed {
+    background: var(--color-gold);
+    color: #000;
+}
+.status-partial {
+    background: #ff9800;
+    color: #fff;
+}
+.status-claimed {
+    background: var(--color-green);
+    color: #fff;
+}
+.status-unknown {
+    background: var(--color-gray-300);
+    color: var(--color-gray-600);
+}
+
+/* ========================================
+   TOKEN LAUNCH STYLES
+   ======================================== */
+
+.launch-container {
+    padding: 16px;
+}
+
+.launch-fieldset {
+    margin: 0;
+}
+
+.launch-fieldset legend {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--win98-blue);
+}
+
+.launch-form {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+}
+
+.launch-section {
+    background: var(--color-gray-100);
+    padding: 16px;
+    border: 1px solid var(--color-gray-300);
+}
+
+.launch-section h3 {
+    margin: 0 0 12px 0;
+    font-size: 14px;
+    color: var(--win98-blue);
+    border-bottom: 1px solid var(--color-gray-300);
+    padding-bottom: 8px;
+}
+
+.launch-hint {
+    font-size: 12px;
+    color: var(--color-gray-600);
+    margin: 12px 0 0 0;
+    text-align: center;
+}
+
+/* Launch Redirect Styles */
+.launch-redirect {
+    text-align: center;
+    padding: 40px 20px;
+}
+
+.launch-redirect .launch-icon {
+    font-size: 64px;
+    margin-bottom: 16px;
+}
+
+.launch-redirect h2 {
+    margin: 0 0 12px 0;
+    color: var(--win98-blue);
+    font-size: 24px;
+}
+
+.launch-redirect > p {
+    color: var(--color-gray-600);
+    margin: 0 0 24px 0;
+    font-size: 14px;
+}
+
+.launch-features {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 16px;
+    margin-bottom: 32px;
+}
+
+.feature-item {
+    background: var(--color-gray-100);
+    padding: 8px 16px;
+    border: 1px solid var(--color-gray-300);
+    font-size: 13px;
+    color: var(--color-green-dark);
+    font-weight: 600;
+}
+
+.launch-btn-link {
+    display: inline-block;
+    background: linear-gradient(180deg, #FFD700 0%, #FFA500 100%);
+    color: #000080;
+    padding: 16px 48px;
+    font-size: 18px;
+    font-weight: bold;
+    text-decoration: none;
+    border: 2px solid #000080;
+    box-shadow: 4px 4px 0 rgba(0,0,0,0.3);
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.launch-btn-link:hover {
+    background: linear-gradient(180deg, #FFE44D 0%, #FFB732 100%);
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 rgba(0,0,0,0.3);
+}
+
+.launch-btn-link:active {
+    transform: translate(2px, 2px);
+    box-shadow: 2px 2px 0 rgba(0,0,0,0.3);
+}
+
+.field-row-stacked {
+    margin-bottom: 12px;
+}
+
+.field-row-stacked label {
+    display: block;
+    margin-bottom: 4px;
+    font-weight: 600;
+    font-size: 12px;
+}
+
+.field-row-stacked input,
+.field-row-stacked textarea {
+    width: 100%;
+    padding: 6px 8px;
+    font-size: 13px;
+}
+
+.field-row-stacked textarea {
+    resize: vertical;
+    min-height: 60px;
+}
+
+/* Image Preview */
+.image-preview {
+    width: 120px;
+    height: 120px;
+    border: 2px dashed var(--color-gray-300);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 8px;
+    background: white;
+    overflow: hidden;
+}
+
+.image-preview img {
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: cover;
+}
+
+.image-preview span {
+    font-size: 11px;
+    color: var(--color-gray-600);
+    text-align: center;
+}
+
+/* Fee Share List */
+.fee-share-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+}
+
+.fee-share-item .fee-wallet {
+    flex: 1;
+    min-width: 200px;
+}
+
+.fee-share-item .fee-percentage {
+    width: 60px;
+    text-align: center;
+}
+
+.fee-share-item .remove-fee-btn {
+    background: var(--color-red);
+    color: white;
+    border: none;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 12px;
+}
+
+.add-recipient-btn {
+    background: var(--color-green);
+    color: white;
+    border: none;
+    padding: 6px 12px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-top: 8px;
+}
+
+.remove-recipient-btn {
+    background: var(--color-red);
+    color: white;
+    border: none;
+    padding: 4px 8px;
+    cursor: pointer;
+    font-size: 12px;
+    margin-left: 4px;
+}
+
+.remove-recipient-btn:hover {
+    background: #cc0000;
+}
+
+/* Wallet Status */
+.wallet-status {
+    text-align: center;
+    padding: 16px;
+}
+
+.wallet-status p {
+    margin: 0 0 12px 0;
+    color: var(--color-gray-600);
+}
+
+.wallet-connected-info {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 12px;
+    background: rgba(22, 199, 132, 0.1);
+    border: 1px solid var(--color-green);
+}
+
+.wallet-connected-info span {
+    font-family: var(--font-mono);
+    font-size: 12px;
+}
+
+/* Launch Button */
+.launch-actions {
+    text-align: center;
+    padding: 20px;
+    background: linear-gradient(180deg, #e8e8e8 0%, #d0d0d0 100%);
+    border: 2px outset #fff;
+}
+
+.launch-btn {
+    background: linear-gradient(180deg, #000080 0%, #0000b0 100%);
+    color: white;
+    border: 2px outset #4040ff;
+    padding: 12px 32px;
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+    min-width: 200px;
+}
+
+.launch-btn:hover:not(:disabled) {
+    background: linear-gradient(180deg, #0000a0 0%, #0000d0 100%);
+}
+
+.launch-btn:disabled {
+    background: var(--color-gray-300);
+    color: var(--color-gray-600);
+    cursor: not-allowed;
+    border-color: var(--color-gray-300);
+}
+
+.launch-warning {
+    font-size: 11px;
+    color: var(--color-gray-600);
+    margin: 12px 0 0 0;
+}
+
+/* Launch Progress */
+.launch-progress {
+    padding: 20px;
+    background: white;
+    border: 1px solid var(--color-gray-300);
+}
+
+.progress-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.progress-step {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px;
+    background: var(--color-gray-100);
+    opacity: 0.5;
+}
+
+.progress-step.active {
+    opacity: 1;
+    background: rgba(0, 0, 128, 0.1);
+}
+
+.progress-step.completed {
+    opacity: 1;
+    background: rgba(22, 199, 132, 0.1);
+}
+
+.progress-step.completed .step-icon {
+    background: var(--color-green);
+}
+
+.progress-step.error {
+    opacity: 1;
+    background: rgba(234, 57, 67, 0.1);
+}
+
+.progress-step.error .step-icon {
+    background: var(--color-red);
+}
+
+.step-icon {
+    width: 24px;
+    height: 24px;
+    background: var(--color-gray-300);
+    color: white;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.progress-step.active .step-icon {
+    background: var(--win98-blue);
+    animation: pulse 1s infinite;
+}
+
+@keyframes pulse {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(1.1); }
+}
+
+/* Launch Success */
+.launch-success {
+    text-align: center;
+    padding: 24px;
+    background: rgba(22, 199, 132, 0.1);
+    border: 2px solid var(--color-green);
+}
+
+.launch-success h3 {
+    color: var(--color-green);
+    margin: 0 0 8px 0;
+}
+
+.launch-result {
+    margin: 16px 0;
+    padding: 12px;
+    background: white;
+    border: 1px solid var(--color-gray-300);
+}
+
+.launch-result label {
+    display: block;
+    font-size: 12px;
+    color: var(--color-gray-600);
+    margin-bottom: 4px;
+}
+
+.launch-result code {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    word-break: break-all;
+}
+
+.launch-result-actions {
+    display: flex;
+    gap: 8px;
+    justify-content: center;
+    flex-wrap: wrap;
+    margin-top: 16px;
+}
 
 /* Sortable column hover */
 .token-table th[class^="col-"]:not(.col-rank):not(.col-token):not(.col-chart):not(.col-actions):hover {
@@ -1126,6 +1609,12 @@ tr:hover .price-down::before {
         #a0a0a0 2px,
         #a0a0a0 4px
     );
+}
+
+.taskbar-icon {
+    width: 16px;
+    height: 16px;
+    vertical-align: middle;
 }
 
 /* Wallet Section */

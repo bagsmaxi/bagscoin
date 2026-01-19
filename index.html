@@ -3,22 +3,27 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bagscreener - Bags Token Explorer</title>
-    <link rel="icon" type="image/svg+xml" href="favicon.svg">
-    <link rel="apple-touch-icon" href="favicon.svg">
+    <title>Bagscoin - Bags Token Explorer</title>
+    <link rel="icon" type="image/png" href="bag.png">
+    <link rel="apple-touch-icon" href="bag.png">
     <meta name="theme-color" content="#008080">
-    <meta name="description" content="Discover and track all Bags.fm tokens on Solana. Real-time prices, market cap, volume, and more.">
+    <meta name="description" content="Bagscoin - Discover and track all Bags.fm tokens on Solana. Real-time prices, market cap, volume, unclaimed fees and more.">
     <link rel="stylesheet" href="https://unpkg.com/98.css">
     <link rel="stylesheet" href="styles.css">
 </head>
 <body>
+    <!-- Slogan Banner -->
+    <div class="slogan-banner">
+        <span class="slogan-text">Launch Coin Make Millions</span>
+    </div>
+
     <!-- Ticker Banner -->
     <div class="ticker-banner">
         <div class="ticker-content">
-            <span class="ticker-symbol">$BAGSCAN</span>
+            <span class="ticker-symbol">$BAGSCOIN</span>
             <span class="ticker-separator">|</span>
             <span class="ticker-label">Contract:</span>
-            <code class="ticker-contract" id="tickerContract">2sjPzhjJGy6SK5FhUzfVVTNF6cGbkovbSsjZXQZqBAGS</code>
+            <code class="ticker-contract" id="tickerContract">Bm5ZikphdvZBW57bvrNs4njLkYFuQtBuPccamhxQBAGS</code>
             <button class="ticker-copy-btn" id="copyTickerContract" title="Copy Contract">📋 Copy</button>
         </div>
     </div>
@@ -28,7 +33,7 @@
         <div class="window main-window" id="mainWindow">
             <div class="title-bar">
                 <div class="title-bar-text">
-                    <span class="title-icon">💰</span> Bagscreener - Token Explorer
+                    <img src="bag.png" alt="Bagscoin" class="title-icon-img"> Bagscoin - Token Explorer
                 </div>
                 <div class="title-bar-controls">
                     <button aria-label="Minimize"></button>
@@ -50,14 +55,17 @@
 
             <!-- Tabs -->
             <menu role="tablist" class="tabs-menu">
-                <li role="tab" aria-selected="true" data-tab="bonded">
-                    <a href="#bonded">📈 Bonded Tokens</a>
-                </li>
-                <li role="tab" data-tab="trending">
+                <li role="tab" aria-selected="true" data-tab="trending">
                     <a href="#trending">🔥 Trending</a>
                 </li>
                 <li role="tab" data-tab="new">
                     <a href="#new">✨ New Tokens</a>
+                </li>
+                <li role="tab" data-tab="unclaimed">
+                    <a href="#unclaimed">💸 Unclaimed Fees</a>
+                </li>
+                <li role="tab" data-tab="launch">
+                    <a href="#launch">🚀 Launch Token</a>
                 </li>
             </menu>
 
@@ -79,6 +87,18 @@
                                 <option value="priceChange">24h Change</option>
                                 <option value="age">Age</option>
                                 <option value="liquidity">Liquidity</option>
+                                <option value="unclaimed">Unclaimed Fees</option>
+                                <option value="lifetime">Lifetime Fees</option>
+                                <option value="claimed">Claimed Fees</option>
+                            </select>
+                        </div>
+                        <div class="field-row" id="claimFilterRow" style="display: none;">
+                            <label for="claimFilter">Filter:</label>
+                            <select id="claimFilter">
+                                <option value="all">All Tokens</option>
+                                <option value="unclaimed">Unclaimed Only</option>
+                                <option value="partiallyClaimed">Partially Claimed</option>
+                                <option value="fullyClaimed">Fully Claimed</option>
                             </select>
                         </div>
                         <button id="refreshBtn" class="refresh-btn">
@@ -157,6 +177,32 @@
                             <legend>Error</legend>
                             <p id="errorMessage"></p>
                             <button onclick="location.reload()">Retry</button>
+                        </fieldset>
+                    </div>
+
+                    <!-- Launch Token -->
+                    <div id="launchTokenContainer" class="launch-container" style="display: none;">
+                        <fieldset class="launch-fieldset">
+                            <legend>🚀 Launch Your Token on Bags.fm</legend>
+
+                            <div class="launch-redirect">
+                                <div class="launch-icon">🚀</div>
+                                <h2>Ready to Launch Your Token?</h2>
+                                <p>Create and launch your own token on Bags.fm - the premier platform for Solana token launches.</p>
+
+                                <div class="launch-features">
+                                    <div class="feature-item">✓ Easy token creation</div>
+                                    <div class="feature-item">✓ Built-in fee sharing</div>
+                                    <div class="feature-item">✓ Instant liquidity</div>
+                                    <div class="feature-item">✓ Low launch fees</div>
+                                </div>
+
+                                <a href="https://bags.fm/?ref=devloyer" target="_blank" class="launch-btn-link">
+                                    🚀 Launch on Bags.fm
+                                </a>
+
+                                <p class="launch-hint">You will be redirected to Bags.fm to complete your token launch.</p>
+                            </div>
                         </fieldset>
                     </div>
                 </div>
@@ -340,7 +386,7 @@
             </button>
             <div class="taskbar-divider"></div>
             <div class="taskbar-item active">
-                <span>💰 Bagscreener</span>
+                <img src="bag.png" alt="" class="taskbar-icon"> Bagscoin
             </div>
             <!-- Wallet section hidden - trading disabled for beta -->
             <div class="wallet-section" style="display: none;">

@@ -1,7 +1,7 @@
 {
-  "name": "bagscreener",
+  "name": "bagscoin",
   "version": "1.0.0",
-  "description": "Token explorer for Bags.fm - Discover all Bags tokens",
+  "description": "Bagscoin - Token explorer for Bags.fm with unclaimed fees tracker",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
